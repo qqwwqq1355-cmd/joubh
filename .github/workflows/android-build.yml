@@ -34,6 +34,61 @@ jobs:
           npx cap add android || true
           npx cap sync android
 
+      - name: Generate Android App Icons from 1 (2).jpg
+        run: |
+          SRC="1 (2).jpg"
+          if [ -f "$SRC" ]; then
+            declare -A SIZES=( ["mdpi"]=48 ["hdpi"]=72 ["xhdpi"]=96 ["xxhdpi"]=144 ["xxxhdpi"]=192 )
+            for density in "${!SIZES[@]}"; do
+              size=${SIZES[$density]}
+              dir="android/app/src/main/res/mipmap-$density"
+              mkdir -p "$dir"
+              convert "$SRC" -resize "${size}x${size}^" -gravity center -extent "${size}x${size}" "$dir/ic_launcher.png"
+              convert "$SRC" -resize "${size}x${size}^" -gravity center -extent "${size}x${size}" "$dir/ic_launcher_round.png"
+              convert "$SRC" -resize "${size}x${size}^" -gravity center -extent "${size}x${size}" "$dir/ic_launcher_foreground.png"
+            done
+          fi
+
+      - name: Configure Android Permissions (Bluetooth, Wi-Fi Direct, Storage, Camera)
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          PERMS='
+            <!-- Network & Wi-Fi Direct (Thermal & Network Printers) -->
+            <uses-permission android:name="android.permission.INTERNET" />
+            <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+            <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+            <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+            <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+            <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
+
+            <!-- Bluetooth Classic & BLE (Android 5.1 - 11) -->
+            <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+            <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+            <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+            <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="30" />
+
+            <!-- Bluetooth (Android 12+ / API 31+) -->
+            <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+            <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+            <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE" />
+
+            <!-- Storage, Media & Camera (All Android Versions) -->
+            <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+            <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+            <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+            <uses-permission android:name="android.permission.CAMERA" />
+            <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+            <uses-feature android:name="android.hardware.camera" android:required="false" />
+          '
+          python3 -c "
+          p = '$MANIFEST'
+          txt = open(p, encoding='utf-8').read()
+          perms = '''$PERMS'''
+          if 'BLUETOOTH_CONNECT' not in txt:
+              txt = txt.replace('<application', perms + '\n    <application', 1)
+              open(p, 'w', encoding='utf-8').write(txt)
+          "
+
       - name: Configure Android SDK compatibility & Versioning
         run: |
           sed -i 's/minSdkVersion = .*/minSdkVersion = 22/' android/variables.gradle

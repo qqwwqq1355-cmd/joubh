@@ -1,16 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Users, Phone, MapPin, X, FileText, Banknote, ArrowRight } from 'lucide-react';
+import { Plus, Search, Users, Phone, MapPin, X, FileText, Banknote, ArrowRight, Trash2 } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import { formatArabicDate, formatMoney } from '../logic/finance';
 import { Customer } from '../types/models';
 import { ScreenRoute } from '../components/AppShell';
 
 interface CustomersPageProps {
-  onNavigate: (route: ScreenRoute) => void;
+  onNavigate: (route: ScreenRoute, customerId?: string) => void;
 }
 
 export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
-  const { db, getCustomerBalance, saveCustomer } = useAppStore();
+  const { db, getCustomerBalance, saveCustomer, deleteCustomer, showToast } = useAppStore();
   const [search, setSearch] = useState('');
   const [onlyDebtors, setOnlyDebtors] = useState(false);
   const [sortByDebt, setSortByDebt] = useState(false);
@@ -25,7 +25,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
   const [governorate, setGovernorate] = useState('صنعاء');
   const [area, setArea] = useState('');
   const [address, setAddress] = useState('');
-  const [openingBalance, setOpeningBalance] = useState('0');
+  const [openingBalance, setOpeningBalance] = useState('');
   const [creditLimit, setCreditLimit] = useState('');
   const [notes, setNotes] = useState('');
 
@@ -39,7 +39,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
     setGovernorate('صنعاء');
     setArea('');
     setAddress('');
-    setOpeningBalance('0');
+    setOpeningBalance('');
     setCreditLimit('');
     setNotes('');
     setModalOpen(true);
@@ -62,7 +62,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!shopName.trim()) return;
-    saveCustomer(
+    const saved = saveCustomer(
       {
         shopName: shopName.trim(),
         ownerName: ownerName.trim() || shopName.trim(),
@@ -76,7 +76,20 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
       },
       editing?.id
     );
+    if (selectedCustomer && editing?.id === selectedCustomer.id) {
+      setSelectedCustomer(saved);
+    }
     setModalOpen(false);
+  };
+
+  const handleDeleteCustomer = (c: Customer) => {
+    if (!window.confirm(`هل تريد حذف العميل "${c.shopName}"؟`)) return;
+    const res = deleteCustomer(c.id);
+    if (!res.ok) {
+      showToast(res.error || 'تعذر الحذف', 'danger');
+      return;
+    }
+    setSelectedCustomer(null);
   };
 
   const filtered = useMemo(() => {
@@ -98,6 +111,77 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
     }
     return list;
   }, [db.customers, onlyDebtors, sortByDebt, search, getCustomerBalance]);
+
+  const renderModal = () =>
+    modalOpen ? (
+      <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
+        <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
+          <div className="card-header">
+            <h3 className="card-title">{editing ? 'تعديل بيانات العميل' : 'إضافة بقالة / عميل جديد'}</h3>
+            <button onClick={() => setModalOpen(false)}>
+              <X size={20} />
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            <div className="form-group">
+              <label className="form-label">اسم البقالة / المحل *</label>
+              <input className="form-input" required value={shopName} onChange={(e) => setShopName(e.target.value)} />
+            </div>
+            <div className="grid-2">
+              <div className="form-group">
+                <label className="form-label">اسم صاحب البقالة</label>
+                <input className="form-input" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label">رقم الهاتف</label>
+                <input className="form-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              </div>
+            </div>
+            <div className="grid-2">
+              <div className="form-group">
+                <label className="form-label">المحافظة</label>
+                <input className="form-input" value={governorate} onChange={(e) => setGovernorate(e.target.value)} />
+              </div>
+              <div className="form-group">
+                <label className="form-label">المنطقة</label>
+                <input className="form-input" value={area} onChange={(e) => setArea(e.target.value)} />
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label">العنوان التفصيلي</label>
+              <input className="form-input" value={address} onChange={(e) => setAddress(e.target.value)} />
+            </div>
+            {!editing && (
+              <div className="grid-2">
+                <div className="form-group">
+                  <label className="form-label">الرصيد الافتتاحي (دين سابق)</label>
+                  <input
+                    type="number"
+                    className="form-input"
+                    placeholder="0"
+                    value={openingBalance}
+                    onChange={(e) => setOpeningBalance(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label">الحد الائتماني (اختياري)</label>
+                  <input
+                    type="number"
+                    className="form-input"
+                    value={creditLimit}
+                    onChange={(e) => setCreditLimit(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+            <button type="submit" className="btn btn-primary btn-block">
+              {editing ? 'حفظ التعديلات' : 'إضافة العميل'}
+            </button>
+          </form>
+        </div>
+      </div>
+    ) : null;
 
   // Customer Details & Account Statement View
   if (selectedCustomer) {
@@ -136,9 +220,18 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
                 {selectedCustomer.governorate} - {selectedCustomer.area} {selectedCustomer.address}
               </div>
             </div>
-            <button className="btn btn-sm btn-secondary" onClick={() => openEdit(selectedCustomer)}>
-              تعديل
-            </button>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button className="btn btn-sm btn-secondary" onClick={() => openEdit(selectedCustomer)}>
+                تعديل
+              </button>
+              <button
+                className="btn btn-sm btn-soft-danger"
+                onClick={() => handleDeleteCustomer(selectedCustomer)}
+                title="حذف العميل"
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
           </div>
 
           <div
@@ -175,11 +268,11 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
           </div>
 
           <div className="grid-2" style={{ marginTop: 12 }}>
-            <button className="btn btn-primary btn-sm" onClick={() => onNavigate('new-invoice')}>
+            <button className="btn btn-primary btn-sm" onClick={() => onNavigate('new-invoice', selectedCustomer.id)}>
               <FileText size={14} />
               فاتورة جديدة
             </button>
-            <button className="btn btn-success btn-sm" onClick={() => onNavigate('collections')}>
+            <button className="btn btn-success btn-sm" onClick={() => onNavigate('collections', selectedCustomer.id)}>
               <Banknote size={14} />
               تسجيل تحصيل
             </button>
@@ -237,6 +330,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
             </div>
           )}
         </div>
+        {renderModal()}
       </div>
     );
   }
@@ -343,75 +437,7 @@ export const CustomersPage: React.FC<CustomersPageProps> = ({ onNavigate }) => {
         </div>
       )}
 
-      {/* Add/Edit Customer Modal */}
-      {modalOpen && (
-        <div className="modal-backdrop" onClick={() => setModalOpen(false)}>
-          <div className="modal-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="card-header">
-              <h3 className="card-title">{editing ? 'تعديل بيانات العميل' : 'إضافة بقالة / عميل جديد'}</h3>
-              <button onClick={() => setModalOpen(false)}>
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit}>
-              <div className="form-group">
-                <label className="form-label">اسم البقالة / المحل *</label>
-                <input className="form-input" required value={shopName} onChange={(e) => setShopName(e.target.value)} />
-              </div>
-              <div className="grid-2">
-                <div className="form-group">
-                  <label className="form-label">اسم صاحب البقالة</label>
-                  <input className="form-input" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">رقم الهاتف</label>
-                  <input className="form-input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-                </div>
-              </div>
-              <div className="grid-2">
-                <div className="form-group">
-                  <label className="form-label">المحافظة</label>
-                  <input className="form-input" value={governorate} onChange={(e) => setGovernorate(e.target.value)} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">المنطقة</label>
-                  <input className="form-input" value={area} onChange={(e) => setArea(e.target.value)} />
-                </div>
-              </div>
-              <div className="form-group">
-                <label className="form-label">العنوان التفصيلي</label>
-                <input className="form-input" value={address} onChange={(e) => setAddress(e.target.value)} />
-              </div>
-              {!editing && (
-                <div className="grid-2">
-                  <div className="form-group">
-                    <label className="form-label">الرصيد الافتتاحي (دين سابق)</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={openingBalance}
-                      onChange={(e) => setOpeningBalance(e.target.value)}
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label className="form-label">الحد الائتماني (اختياري)</label>
-                    <input
-                      type="number"
-                      className="form-input"
-                      value={creditLimit}
-                      onChange={(e) => setCreditLimit(e.target.value)}
-                    />
-                  </div>
-                </div>
-              )}
-              <button type="submit" className="btn btn-primary btn-block">
-                {editing ? 'حفظ التعديلات' : 'إضافة العميل'}
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      {renderModal()}
     </div>
   );
 };

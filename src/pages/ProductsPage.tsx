@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Search, Package, Edit2, X } from 'lucide-react';
+import { Plus, Search, Package, Edit2, X, Trash2 } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import { formatMoney, formatStockBreakdown } from '../logic/finance';
 import { Product } from '../types/models';
 
 export const ProductsPage: React.FC = () => {
-  const { db, saveProduct } = useAppStore();
+  const { db, saveProduct, deleteProduct, showToast } = useAppStore();
   const [search, setSearch] = useState('');
   const [filterLowStock, setFilterLowStock] = useState(false);
   const [factoryFilter, setFactoryFilter] = useState('all');
@@ -17,13 +17,10 @@ export const ProductsPage: React.FC = () => {
   const [code, setCode] = useState('');
   const [category, setCategory] = useState('منتجات رنجو');
   const [factoryId, setFactoryId] = useState('');
-  const [baseUnitName, setBaseUnitName] = useState('كيس');
-  const [secondaryUnitName, setSecondaryUnitName] = useState('كرتون');
-  const [unitsPerSecondary, setUnitsPerSecondary] = useState('12');
+  const [baseUnitName, setBaseUnitName] = useState<'كيس' | 'كرتون'>('كيس');
   const [baseUnitPrice, setBaseUnitPrice] = useState('');
-  const [secondaryUnitPrice, setSecondaryUnitPrice] = useState('');
   const [baseUnitCost, setBaseUnitCost] = useState('');
-  const [lowStockThreshold, setLowStockThreshold] = useState('12');
+  const [lowStockThreshold, setLowStockThreshold] = useState('');
   const [notes, setNotes] = useState('');
 
   const openAdd = () => {
@@ -33,12 +30,9 @@ export const ProductsPage: React.FC = () => {
     setCategory('منتجات رنجو');
     setFactoryId(db.factories[0]?.id || '');
     setBaseUnitName('كيس');
-    setSecondaryUnitName('كرتون');
-    setUnitsPerSecondary('12');
     setBaseUnitPrice('');
-    setSecondaryUnitPrice('');
     setBaseUnitCost('');
-    setLowStockThreshold('12');
+    setLowStockThreshold('');
     setNotes('');
     setModalOpen(true);
   };
@@ -49,11 +43,8 @@ export const ProductsPage: React.FC = () => {
     setCode(p.code);
     setCategory(p.category);
     setFactoryId(p.factoryId);
-    setBaseUnitName(p.baseUnitName);
-    setSecondaryUnitName(p.secondaryUnitName);
-    setUnitsPerSecondary(String(p.unitsPerSecondary));
+    setBaseUnitName(p.baseUnitName === 'كرتون' ? 'كرتون' : 'كيس');
     setBaseUnitPrice(String(p.baseUnitPrice));
-    setSecondaryUnitPrice(String(p.secondaryUnitPrice));
     setBaseUnitCost(p.baseUnitCost !== undefined ? String(p.baseUnitCost) : '');
     setLowStockThreshold(String(p.lowStockThreshold));
     setNotes(p.notes || '');
@@ -63,17 +54,18 @@ export const ProductsPage: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    const price = Number(baseUnitPrice) || 0;
     saveProduct(
       {
         name: name.trim(),
         code: code.trim() || `PRD-${db.products.length + 1}`,
         category,
         factoryId: factoryId || db.factories[0]?.id || 'default',
-        baseUnitName: baseUnitName.trim() || 'كيس',
-        secondaryUnitName: secondaryUnitName.trim() || 'كرتون',
-        unitsPerSecondary: Math.max(1, Number(unitsPerSecondary) || 1),
-        baseUnitPrice: Number(baseUnitPrice) || 0,
-        secondaryUnitPrice: Number(secondaryUnitPrice) || 0,
+        baseUnitName,
+        secondaryUnitName: baseUnitName,
+        unitsPerSecondary: 1,
+        baseUnitPrice: price,
+        secondaryUnitPrice: price,
         baseUnitCost: baseUnitCost ? Number(baseUnitCost) : undefined,
         lowStockThreshold: Number(lowStockThreshold) || 0,
         notes: notes.trim() || undefined
@@ -173,30 +165,42 @@ export const ProductsPage: React.FC = () => {
                       {p.code} • {p.category} • {factoryName}
                     </div>
                   </div>
-                  <button className="btn btn-sm btn-secondary" onClick={() => openEdit(p)}>
-                    <Edit2 size={13} />
-                    تعديل
-                  </button>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button className="btn btn-sm btn-secondary" onClick={() => openEdit(p)}>
+                      <Edit2 size={13} />
+                      تعديل
+                    </button>
+                    <button
+                      className="btn btn-sm btn-soft-danger"
+                      onClick={() => {
+                        if (window.confirm(`هل تريد حذف الصنف "${p.name}"؟`)) {
+                          const res = deleteProduct(p.id);
+                          if (!res.ok) showToast(res.error || 'تعذر الحذف', 'danger');
+                        }
+                      }}
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 </div>
 
                 <div
-                  className="grid-2"
                   style={{
                     marginTop: 10,
                     paddingTop: 10,
                     borderTop: '1px solid var(--border-color)',
-                    fontSize: 12
+                    fontSize: 13,
+                    display: 'flex',
+                    justifyContent: 'space-between'
                   }}
                 >
                   <div>
-                    <span style={{ color: 'var(--text-secondary)' }}>سعر ال{p.baseUnitName}: </span>
-                    <strong>{formatMoney(p.baseUnitPrice, db.settings.currency)}</strong>
+                    <span style={{ color: 'var(--text-secondary)' }}>النوع: </span>
+                    <strong>{p.baseUnitName}</strong>
                   </div>
                   <div>
-                    <span style={{ color: 'var(--text-secondary)' }}>
-                      سعر ال{p.secondaryUnitName} ({p.unitsPerSecondary}):{' '}
-                    </span>
-                    <strong>{formatMoney(p.secondaryUnitPrice, db.settings.currency)}</strong>
+                    <span style={{ color: 'var(--text-secondary)' }}>السعر: </span>
+                    <strong>{formatMoney(p.baseUnitPrice, db.settings.currency)}</strong>
                   </div>
                 </div>
 
@@ -265,28 +269,18 @@ export const ProductsPage: React.FC = () => {
                 </div>
               )}
 
-              <div className="grid-3">
-                <div className="form-group">
-                  <label className="form-label">الوحدة الأساسية</label>
-                  <input className="form-input" value={baseUnitName} onChange={(e) => setBaseUnitName(e.target.value)} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">الوحدة الكبرى</label>
-                  <input className="form-input" value={secondaryUnitName} onChange={(e) => setSecondaryUnitName(e.target.value)} />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">العدد بالعبوة</label>
-                  <input
-                    type="number"
-                    min="1"
-                    className="form-input"
-                    value={unitsPerSecondary}
-                    onChange={(e) => setUnitsPerSecondary(e.target.value)}
-                  />
-                </div>
-              </div>
-
               <div className="grid-2">
+                <div className="form-group">
+                  <label className="form-label">النوع (الوحدة) *</label>
+                  <select
+                    className="form-select"
+                    value={baseUnitName}
+                    onChange={(e) => setBaseUnitName(e.target.value as 'كيس' | 'كرتون')}
+                  >
+                    <option value="كيس">كيس</option>
+                    <option value="كرتون">كرتون</option>
+                  </select>
+                </div>
                 <div className="form-group">
                   <label className="form-label">سعر ال{baseUnitName} *</label>
                   <input
@@ -294,19 +288,9 @@ export const ProductsPage: React.FC = () => {
                     min="0"
                     required
                     className="form-input"
+                    placeholder="أدخل السعر"
                     value={baseUnitPrice}
                     onChange={(e) => setBaseUnitPrice(e.target.value)}
-                  />
-                </div>
-                <div className="form-group">
-                  <label className="form-label">سعر ال{secondaryUnitName} *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    className="form-input"
-                    value={secondaryUnitPrice}
-                    onChange={(e) => setSecondaryUnitPrice(e.target.value)}
                   />
                 </div>
               </div>
@@ -318,6 +302,7 @@ export const ProductsPage: React.FC = () => {
                     type="number"
                     min="0"
                     className="form-input"
+                    placeholder="التكلفة"
                     value={baseUnitCost}
                     onChange={(e) => setBaseUnitCost(e.target.value)}
                   />
@@ -328,6 +313,7 @@ export const ProductsPage: React.FC = () => {
                     type="number"
                     min="0"
                     className="form-input"
+                    placeholder="مثال: 10"
                     value={lowStockThreshold}
                     onChange={(e) => setLowStockThreshold(e.target.value)}
                   />

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import appLogo from '../1 (2).jpg';
 import { AppProvider, useAppStore } from './store/AppStore';
 import { AppShell, ScreenRoute } from './components/AppShell';
 import { QuickActionSheet } from './components/QuickActionSheet';
@@ -25,7 +26,21 @@ const MainRouter: React.FC = () => {
   const { db } = useAppStore();
   const [splash, setSplash] = useState(true);
   const [route, setRoute] = useState<ScreenRoute>('dashboard');
+  const [navCustomerId, setNavCustomerId] = useState<string | undefined>(undefined);
+  const [editDraftId, setEditDraftId] = useState<string | undefined>(undefined);
   const [quickOpen, setQuickOpen] = useState(false);
+
+  const navigate = (nextRoute: ScreenRoute, customerId?: string) => {
+    setNavCustomerId(customerId);
+    setEditDraftId(undefined);
+    setRoute(nextRoute);
+  };
+
+  const openEditDraft = (draftId: string) => {
+    setNavCustomerId(undefined);
+    setEditDraftId(draftId);
+    setRoute('new-invoice');
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => setSplash(false), 600);
@@ -43,22 +58,19 @@ const MainRouter: React.FC = () => {
           color: '#ffffff'
         }}
       >
-        <div
+        <img
+          src={appLogo}
+          alt="شعار جوبح"
           style={{
-            width: 76,
-            height: 76,
-            borderRadius: 22,
-            background: 'rgba(255,255,255,0.16)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            fontSize: 34,
-            fontWeight: 700,
-            marginBottom: 14
+            width: 96,
+            height: 96,
+            borderRadius: 24,
+            objectFit: 'cover',
+            marginBottom: 14,
+            boxShadow: '0 8px 24px rgba(0,0,0,0.25)',
+            border: '3px solid rgba(255,255,255,0.3)'
           }}
-        >
-          ج
-        </div>
+        />
         <h1 style={{ fontSize: 24, fontWeight: 700 }}>جوبح</h1>
         <p style={{ fontSize: 13, opacity: 0.85, marginTop: 4 }}>إدارة الموزعين والمبيعات والمخزون</p>
       </div>
@@ -72,27 +84,33 @@ const MainRouter: React.FC = () => {
   const renderScreen = () => {
     switch (route) {
       case 'dashboard':
-        return <DashboardPage onNavigate={setRoute} />;
+        return <DashboardPage onNavigate={navigate} />;
       case 'sales':
-        return <SalesPage onNavigate={setRoute} />;
+        return <SalesPage onNavigate={navigate} onEditDraft={openEditDraft} />;
       case 'new-invoice':
-        return <NewInvoicePage onNavigate={setRoute} />;
+        return (
+          <NewInvoicePage
+            onNavigate={navigate}
+            initialCustomerId={navCustomerId}
+            draftId={editDraftId}
+          />
+        );
       case 'customers':
-        return <CustomersPage onNavigate={setRoute} />;
+        return <CustomersPage onNavigate={navigate} />;
       case 'inventory':
-        return <InventoryPage onNavigate={setRoute} />;
+        return <InventoryPage onNavigate={navigate} />;
       case 'products':
         return <ProductsPage />;
       case 'stock-receive':
         return <StockReceivePage />;
       case 'collections':
-        return <CollectionsPage />;
+        return <CollectionsPage initialCustomerId={navCustomerId} />;
       case 'returns':
         return <ReturnsPage />;
       case 'reports':
         return <ReportsPage />;
       case 'more':
-        return <MorePage onNavigate={setRoute} />;
+        return <MorePage onNavigate={navigate} />;
       case 'factories':
         return <FactoriesPage />;
       case 'profile':
@@ -109,14 +127,14 @@ const MainRouter: React.FC = () => {
   return (
     <AppShell
       route={route}
-      onNavigate={setRoute}
+      onNavigate={(r) => navigate(r)}
       onOpenQuickActions={() => setQuickOpen(true)}
     >
       {renderScreen()}
       <QuickActionSheet
         open={quickOpen}
         onClose={() => setQuickOpen(false)}
-        onSelect={(r) => setRoute(r)}
+        onSelect={(r) => navigate(r)}
       />
     </AppShell>
   );

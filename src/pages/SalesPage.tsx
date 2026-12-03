@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Plus, Receipt, Printer, Ban } from 'lucide-react';
+import { Plus, Receipt, Printer, Ban, CheckCircle2, Trash2, Edit2 } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import { formatArabicDateTime, formatMoney, isSameDay } from '../logic/finance';
 import { SalesInvoice } from '../types/models';
@@ -9,10 +9,11 @@ import { ar } from '../i18n/ar';
 
 interface SalesPageProps {
   onNavigate: (route: ScreenRoute) => void;
+  onEditDraft?: (draftId: string) => void;
 }
 
-export const SalesPage: React.FC<SalesPageProps> = ({ onNavigate }) => {
-  const { db, cancelInvoice } = useAppStore();
+export const SalesPage: React.FC<SalesPageProps> = ({ onNavigate, onEditDraft }) => {
+  const { db, cancelInvoice, issueDraftInvoice, deleteDraftInvoice, showToast } = useAppStore();
   const [filter, setFilter] = useState<'all' | 'today' | 'cash' | 'credit' | 'unpaid' | 'draft'>('all');
   const [previewInvoice, setPreviewInvoice] = useState<SalesInvoice | null>(null);
   const { currency } = db.settings;
@@ -138,20 +139,60 @@ export const SalesPage: React.FC<SalesPageProps> = ({ onNavigate }) => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                <button
-                  className="btn btn-sm btn-soft-primary"
-                  style={{ flex: 1 }}
-                  onClick={() => setPreviewInvoice(inv)}
-                >
-                  <Printer size={14} />
-                  معاينة وطباعة
-                </button>
-                {inv.status !== 'cancelled' && (
-                  <button className="btn btn-sm btn-soft-danger" onClick={() => handleCancel(inv)}>
-                    <Ban size={14} />
-                    إلغاء
-                  </button>
+              <div style={{ display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' }}>
+                {inv.status === 'draft' ? (
+                  <>
+                    <button
+                      className="btn btn-sm btn-success"
+                      style={{ flex: 1 }}
+                      onClick={() => {
+                        const res = issueDraftInvoice(inv.id);
+                        if (!res.ok) {
+                          showToast(res.error || 'تعذر اعتماد المسودة', 'danger');
+                        } else if (res.data) {
+                          setPreviewInvoice(res.data);
+                        }
+                      }}
+                    >
+                      <CheckCircle2 size={14} />
+                      اعتماد وإصدار
+                    </button>
+                    <button
+                      className="btn btn-sm btn-secondary"
+                      onClick={() => onEditDraft?.(inv.id)}
+                    >
+                      <Edit2 size={14} />
+                      تحرير
+                    </button>
+                    <button
+                      className="btn btn-sm btn-soft-danger"
+                      onClick={() => {
+                        if (window.confirm(`هل تريد حذف المسودة ${inv.invoiceNumber}؟`)) {
+                          deleteDraftInvoice(inv.id);
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                      حذف
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      className="btn btn-sm btn-soft-primary"
+                      style={{ flex: 1 }}
+                      onClick={() => setPreviewInvoice(inv)}
+                    >
+                      <Printer size={14} />
+                      معاينة وطباعة
+                    </button>
+                    {inv.status !== 'cancelled' && (
+                      <button className="btn btn-sm btn-soft-danger" onClick={() => handleCancel(inv)}>
+                        <Ban size={14} />
+                        إلغاء
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>

@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Download, BarChart3, AlertCircle } from 'lucide-react';
+import { Download, BarChart3, AlertCircle, Printer } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import { formatMoney, isSameDay, isSameMonth, isWithinDays, roundMoney } from '../logic/finance';
 
 export const ReportsPage: React.FC = () => {
   const { db, getCustomerBalance, showToast } = useAppStore();
-  const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'all'>('month');
+  const [period, setPeriod] = useState<'today' | 'week' | 'month' | 'all' | 'custom'>('month');
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const [fromDate, setFromDate] = useState(todayIso);
+  const [toDate, setToDate] = useState(todayIso);
   const { currency } = db.settings;
 
   const data = useMemo(() => {
@@ -13,6 +16,12 @@ export const ReportsPage: React.FC = () => {
       if (period === 'today') return isSameDay(iso);
       if (period === 'week') return isWithinDays(iso, 7);
       if (period === 'month') return isSameMonth(iso);
+      if (period === 'custom') {
+        const day = iso.slice(0, 10);
+        if (fromDate && day < fromDate) return false;
+        if (toDate && day > toDate) return false;
+        return true;
+      }
       return true;
     };
 
@@ -61,7 +70,7 @@ export const ReportsPage: React.FC = () => {
       grossProfit,
       topDebtors
     };
-  }, [db, period, currency.decimals, getCustomerBalance]);
+  }, [db, period, fromDate, toDate, currency.decimals, getCustomerBalance]);
 
   const exportCsv = () => {
     const rows = [
@@ -89,12 +98,18 @@ export const ReportsPage: React.FC = () => {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
         <h2 style={{ fontSize: 18, fontWeight: 700 }}>التقارير والإحصائيات</h2>
-        <button className="btn btn-sm btn-soft-primary" onClick={exportCsv}>
-          <Download size={14} />
-          تصدير CSV
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <button className="btn btn-sm btn-primary" onClick={() => window.print()}>
+            <Printer size={14} />
+            طباعة / PDF
+          </button>
+          <button className="btn btn-sm btn-soft-primary" onClick={exportCsv}>
+            <Download size={14} />
+            CSV
+          </button>
+        </div>
       </div>
 
       <div className="chips-row">
@@ -102,7 +117,8 @@ export const ReportsPage: React.FC = () => {
           { k: 'today', l: 'اليوم' },
           { k: 'week', l: 'آخر 7 أيام' },
           { k: 'month', l: 'هذا الشهر' },
-          { k: 'all', l: 'كل الفترات' }
+          { k: 'all', l: 'كل الفترات' },
+          { k: 'custom', l: 'فترة مخصصة' }
         ].map((p) => (
           <button
             key={p.k}
@@ -114,7 +130,31 @@ export const ReportsPage: React.FC = () => {
         ))}
       </div>
 
-      {/* Sales Report */}
+      {period === 'custom' && (
+        <div className="card grid-2" style={{ padding: 12 }}>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">من تاريخ</label>
+            <input
+              type="date"
+              className="form-input"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+            />
+          </div>
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label">إلى تاريخ</label>
+            <input
+              type="date"
+              className="form-input"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="thermal-print-area" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {/* Sales Report */}
       <div className="card">
         <div className="card-header">
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -201,6 +241,7 @@ export const ReportsPage: React.FC = () => {
             ))}
           </div>
         )}
+      </div>
       </div>
     </div>
   );

@@ -11,11 +11,12 @@ export const ReturnsPage: React.FC = () => {
   const [customerId, setCustomerId] = useState(db.customers[0]?.id || '');
   const [factoryId, setFactoryId] = useState(db.factories[0]?.id || '');
   const [productId, setProductId] = useState(db.products[0]?.id || '');
-  const [unitType, setUnitType] = useState<'base' | 'secondary'>('base');
-  const [quantity, setQuantity] = useState('1');
-  const [refundAmount, setRefundAmount] = useState('0');
+  const [quantity, setQuantity] = useState('');
+  const [refundAmount, setRefundAmount] = useState('');
   const [condition, setCondition] = useState<'resalable' | 'damaged'>('resalable');
   const [reason, setReason] = useState('');
+
+  const selectedProduct = db.products.find((p) => p.id === productId);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -25,7 +26,7 @@ export const ReturnsPage: React.FC = () => {
       const res = recordSalesReturn({
         customerId,
         productId,
-        unitType,
+        unitType: 'base',
         quantity: Number(quantity),
         refundAmount: Number(refundAmount) || 0,
         condition,
@@ -36,7 +37,7 @@ export const ReturnsPage: React.FC = () => {
       const res = recordFactoryReturn({
         factoryId,
         productId,
-        unitType,
+        unitType: 'base',
         quantity: Number(quantity),
         reason: reason.trim() || 'مرتجع إلى المصنع'
       });
@@ -44,15 +45,15 @@ export const ReturnsPage: React.FC = () => {
     } else {
       const res = recordDamage({
         productId,
-        unitType,
+        unitType: 'base',
         quantity: Number(quantity),
         reason: reason.trim() || 'تلف بضاعة'
       });
       if (!res.ok) showToast(res.error || 'خطأ', 'danger');
     }
 
-    setQuantity('1');
-    setRefundAmount('0');
+    setQuantity('');
+    setRefundAmount('');
     setReason('');
   };
 
@@ -116,15 +117,13 @@ export const ReturnsPage: React.FC = () => {
 
         <div className="grid-2">
           <div className="form-group">
-            <label className="form-label">الوحدة</label>
-            <select
-              className="form-select"
-              value={unitType}
-              onChange={(e) => setUnitType(e.target.value as 'base' | 'secondary')}
+            <label className="form-label">النوع (الوحدة)</label>
+            <div
+              className="form-input"
+              style={{ fontWeight: 700, background: 'var(--bg-surface)' }}
             >
-              <option value="base">كيس / وحدة أساسية</option>
-              <option value="secondary">كرتون</option>
-            </select>
+              {selectedProduct?.baseUnitName || 'كيس'}
+            </div>
           </div>
           <div className="form-group">
             <label className="form-label">الكمية</label>
@@ -132,6 +131,7 @@ export const ReturnsPage: React.FC = () => {
               type="number"
               min="1"
               className="form-input"
+              placeholder="الكمية"
               value={quantity}
               onChange={(e) => setQuantity(e.target.value)}
             />
@@ -146,6 +146,7 @@ export const ReturnsPage: React.FC = () => {
                 type="number"
                 min="0"
                 className="form-input"
+                placeholder="0"
                 value={refundAmount}
                 onChange={(e) => setRefundAmount(e.target.value)}
               />

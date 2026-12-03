@@ -1,15 +1,28 @@
-import React, { useMemo, useState } from 'react';
-import { Banknote, Plus, CheckCircle2, Printer, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Banknote, Plus, CheckCircle2, Printer, X, Trash2 } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 import { formatArabicDateTime, formatMoney, isSameDay, isSameMonth } from '../logic/finance';
 import { CollectionPaymentType, Payment } from '../types/models';
 
-export const CollectionsPage: React.FC = () => {
-  const { db, getCustomerBalance, recordPayment, showToast } = useAppStore();
+interface CollectionsPageProps {
+  initialCustomerId?: string;
+}
+
+export const CollectionsPage: React.FC<CollectionsPageProps> = ({ initialCustomerId }) => {
+  const { db, getCustomerBalance, recordPayment, deletePayment, showToast } = useAppStore();
   const { currency } = db.settings;
 
-  const [showForm, setShowForm] = useState(false);
-  const [customerId, setCustomerId] = useState(db.customers[0]?.id || '');
+  const [showForm, setShowForm] = useState(Boolean(initialCustomerId));
+  const [filterCustomerId, setFilterCustomerId] = useState<string>(initialCustomerId || 'all');
+  const [customerId, setCustomerId] = useState(initialCustomerId || db.customers[0]?.id || '');
+
+  useEffect(() => {
+    if (initialCustomerId) {
+      setCustomerId(initialCustomerId);
+      setFilterCustomerId(initialCustomerId);
+      setShowForm(true);
+    }
+  }, [initialCustomerId]);
   const [invoiceId, setInvoiceId] = useState('');
   const [amount, setAmount] = useState('');
   const [paymentType, setPaymentType] = useState<CollectionPaymentType>('cash');
@@ -118,6 +131,7 @@ export const CollectionsPage: React.FC = () => {
                 min="1"
                 required
                 className="form-input"
+                placeholder="أدخل المبلغ المستلم"
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
               />
@@ -144,8 +158,29 @@ export const CollectionsPage: React.FC = () => {
         </form>
       )}
 
+      {/* Filter Banner if specific customer is selected */}
+      {filterCustomerId !== 'all' && (
+        <div
+          className="card"
+          style={{
+            padding: '8px 12px',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            background: 'var(--color-primary-soft)'
+          }}
+        >
+          <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--color-primary)' }}>
+            تحصيلات العميل: {db.customers.find((c) => c.id === filterCustomerId)?.shopName}
+          </span>
+          <button className="btn btn-sm btn-secondary" onClick={() => setFilterCustomerId('all')}>
+            عرض كل العملاء
+          </button>
+        </div>
+      )}
+
       {/* Payments List */}
-      {db.payments.length === 0 ? (
+      {db.payments.filter((p) => filterCustomerId === 'all' || p.customerId === filterCustomerId).length === 0 ? (
         <div className="card empty-state">
           <div className="empty-icon">
             <Banknote size={24} />
@@ -154,22 +189,36 @@ export const CollectionsPage: React.FC = () => {
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {db.payments.map((p) => (
-            <div key={p.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>{p.customerName}</div>
-                <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  {p.voucherNumber} • {formatArabicDateTime(p.date)}
+          {db.payments
+            .filter((p) => filterCustomerId === 'all' || p.customerId === filterCustomerId)
+            .map((p) => (
+              <div key={p.id} className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <div>
+                  <div style={{ fontWeight: 700, fontSize: 14 }}>{p.customerName}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                    {p.voucherNumber} • {formatArabicDateTime(p.date)}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ color: 'var(--color-success)' }}>{formatMoney(p.amount, currency)}</strong>
+                  <button className="btn btn-sm btn-secondary" onClick={() => setSelectedVoucher(p)} title="طباعة">
+                    <Printer size={14} />
+                  </button>
+                  <button
+                    className="btn btn-sm btn-soft-danger"
+                    title="إلغاء السند وعكس الحساب"
+                    onClick={() => {
+                      if (window.confirm(`هل تريد إلغاء سند القبض ${p.voucherNumber} وعكس المبلغ على حساب العميل؟`)) {
+                        const res = deletePayment(p.id);
+                        if (!res.ok) showToast(res.error || 'خطأ', 'danger');
+                      }
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </div>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <strong style={{ color: 'var(--color-success)' }}>{formatMoney(p.amount, currency)}</strong>
-                <button className="btn btn-sm btn-secondary" onClick={() => setSelectedVoucher(p)}>
-                  <Printer size={14} />
-                </button>
-              </div>
-            </div>
-          ))}
+            ))}
         </div>
       )}
 

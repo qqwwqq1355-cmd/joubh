@@ -7,15 +7,25 @@ import { ScreenRoute } from '../components/AppShell';
 import { ThermalReceiptModal } from '../components/ThermalReceiptModal';
 
 interface NewInvoicePageProps {
-  onNavigate: (route: ScreenRoute) => void;
+  onNavigate: (route: ScreenRoute, customerId?: string) => void;
+  initialCustomerId?: string;
+  draftId?: string;
 }
 
-export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) => {
-  const { db, createInvoice, showToast } = useAppStore();
+export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({
+  onNavigate,
+  initialCustomerId,
+  draftId
+}) => {
+  const { db, createInvoice, deleteDraftInvoice, showToast } = useAppStore();
   const { currency } = db.settings;
 
-  const [customerId, setCustomerId] = useState(db.customers[0]?.id || '');
-  const [factoryId, setFactoryId] = useState(db.factories[0]?.id || '');
+  const existingDraft = draftId ? db.invoices.find((i) => i.id === draftId && i.status === 'draft') : undefined;
+
+  const [customerId, setCustomerId] = useState(
+    existingDraft?.customerId || initialCustomerId || db.customers[0]?.id || ''
+  );
+  const [factoryId, setFactoryId] = useState(existingDraft?.factoryId || db.factories[0]?.id || '');
   const [items, setItems] = useState<
     Array<{
       productId: string;
@@ -24,22 +34,43 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
       unitPrice: number;
       discount: number;
     }>
-  >([]);
+  >(
+    existingDraft
+      ? existingDraft.items.map((it) => ({
+          productId: it.productId,
+          unitType: it.unitType,
+          quantity: it.quantity,
+          unitPrice: it.unitPrice,
+          discount: it.discount
+        }))
+      : []
+  );
 
   const [selProductId, setSelProductId] = useState(db.products[0]?.id || '');
-  const [selUnit, setSelUnit] = useState<'base' | 'secondary'>('secondary');
-  const [selQty, setSelQty] = useState('1');
+  const [selUnit, setSelUnit] = useState<'base' | 'secondary'>('base');
+  const [selQty, setSelQty] = useState('');
 
-  const [discount, setDiscount] = useState('0');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cash');
-  const [paidAmount, setPaidAmount] = useState('0');
-  const [notes, setNotes] = useState('');
+  const [discount, setDiscount] = useState(existingDraft && existingDraft.discount > 0 ? String(existingDraft.discount) : '');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(existingDraft?.paymentMethod || 'cash');
+  const [paidAmount, setPaidAmount] = useState(
+    existingDraft && existingDraft.paymentMethod === 'partial' && existingDraft.paidAmount > 0
+      ? String(existingDraft.paidAmount)
+      : ''
+  );
+  const [notes, setNotes] = useState(existingDraft?.notes || '');
   const [issuedInvoice, setIssuedInvoice] = useState<SalesInvoice | null>(null);
 
   const selectedProduct = db.products.find((p) => p.id === selProductId);
 
+  const handleProductChange = (newProdId: string) => {
+    setSelProductId(newProdId);
+    // Default automatically to the product's base stock unit (e.g. كيس)
+    setSelUnit('base');
+  };
+
   const addItem = () => {
-    if (!selectedProduct || Number(selQty) <= 0) return;
+    const qty = Number(selQty);
+    if (!selectedProduct || qty <= 0) return;
     const unitPrice =
       selUnit === 'secondary' ? selectedProduct.secondaryUnitPrice : selectedProduct.baseUnitPrice;
     setItems((prev) => [
@@ -47,12 +78,12 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
       {
         productId: selectedProduct.id,
         unitType: selUnit,
-        quantity: Number(selQty),
+        quantity: qty,
         unitPrice,
         discount: 0
       }
     ]);
-    setSelQty('1');
+    setSelQty('');
   };
 
   const subtotal = useMemo(() => {
@@ -77,6 +108,9 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
       showToast(res.error || 'تعذر حفظ الفاتورة', 'danger');
       return;
     }
+    if (existingDraft) {
+      deleteDraftInvoice(existingDraft.id);
+    }
     if (!asDraft && res.data) {
       setIssuedInvoice(res.data);
     } else {
@@ -87,7 +121,9 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <h2 style={{ fontSize: 18, fontWeight: 700 }}>إنشاء فاتورة بيع جديدة</h2>
+        <h2 style={{ fontSize: 18, fontWeight: 700 }}>
+          {existingDraft ? `تحرير المسودة ${existingDraft.invoiceNumber}` : 'إنشاء فاتورة بيع جديدة'}
+        </h2>
         <button className="btn btn-sm btn-secondary" onClick={() => onNavigate('sales')}>
           <ArrowRight size={14} />
           رجوع
@@ -138,7 +174,7 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
           <div className="card">
             <h3 className="card-title" style={{ marginBottom: 10 }}>إضافة الأصناف</h3>
             <div className="form-group">
-              <select className="form-select" value={selProductId} onChange={(e) => setSelProductId(e.target.value)}>
+              <select className="form-select" value={selProductId} onChange={(e) => handleProductChange(e.target.value)}>
                 {db.products.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} (متاح: {p.currentStockBaseUnits} {p.baseUnitName})
@@ -152,8 +188,14 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
                 value={selUnit}
                 onChange={(e) => setSelUnit(e.target.value as 'base' | 'secondary')}
               >
-                <option value="secondary">{selectedProduct?.secondaryUnitName || 'كرتون'}</option>
-                <option value="base">{selectedProduct?.baseUnitName || 'كيس'}</option>
+                {selectedProduct && selectedProduct.unitsPerSecondary > 1 && (
+                  <option value="secondary">
+                    {selectedProduct.secondaryUnitName} ({formatMoney(selectedProduct.secondaryUnitPrice, currency)})
+                  </option>
+                )}
+                <option value="base">
+                  {selectedProduct?.baseUnitName || 'كيس'} ({formatMoney(selectedProduct?.baseUnitPrice || 0, currency)})
+                </option>
               </select>
               <input
                 type="number"
@@ -218,6 +260,7 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
                   type="number"
                   min="0"
                   className="form-input"
+                  placeholder="0"
                   value={discount}
                   onChange={(e) => setDiscount(e.target.value)}
                 />
@@ -244,6 +287,7 @@ export const NewInvoicePage: React.FC<NewInvoicePageProps> = ({ onNavigate }) =>
                   min="0"
                   max={finalTotal}
                   className="form-input"
+                  placeholder="أدخل المبلغ المدفوع"
                   value={paidAmount}
                   onChange={(e) => setPaidAmount(e.target.value)}
                 />

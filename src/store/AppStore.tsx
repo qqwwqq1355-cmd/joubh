@@ -103,10 +103,16 @@ interface AppContextValue {
     product: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'currentStockBaseUnits'>,
     id?: string
   ) => Product;
+  deleteProduct: (id: string) => ActionResult;
   saveCustomer: (
     customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>,
     id?: string
   ) => Customer;
+  deleteCustomer: (id: string) => ActionResult;
+  deleteStockReceipt: (receiptId: string) => ActionResult;
+  deletePayment: (paymentId: string) => ActionResult;
+  issueDraftInvoice: (invoiceId: string) => ActionResult<SalesInvoice>;
+  deleteDraftInvoice: (invoiceId: string) => ActionResult;
   createStockReceipt: (payload: {
     factoryId: string;
     factoryDocNumber?: string;
@@ -327,6 +333,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [showToast]
   );
 
+  const deleteProduct = useCallback(
+    (id: string): ActionResult => {
+      const usedInInvoice = db.invoices.some(
+        (inv) => inv.status === 'issued' && inv.items.some((it) => it.productId === id)
+      );
+      if (usedInInvoice) {
+        return {
+          ok: false,
+          error: 'لا يمكن حذف الصنف لوجود فواتير صادرة مرتبطة به حفاظاً على دقة الحسابات'
+        };
+      }
+      setDb((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => p.id !== id)
+      }));
+      showToast('تم حذف الصنف بنجاح', 'info');
+      return { ok: true };
+    },
+    [db.invoices, showToast]
+  );
+
   const saveCustomer = useCallback(
     (customer: Omit<Customer, 'id' | 'createdAt' | 'updatedAt'>, id?: string): Customer => {
       const now = new Date().toISOString();
@@ -372,6 +399,300 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return created;
     },
     [showToast]
+  );
+
+  const deleteCustomer = useCallback(
+    (id: string): ActionResult => {
+      const hasInvoices = db.invoices.some((i) => i.customerId === id && i.status === 'issued');
+      const hasPayments = db.payments.some((p) => p.customerId === id);
+      if (hasInvoices || hasPayments) {
+        return {
+          ok: false,
+          error: 'لا يمكن حذف العميل لوجود فواتير أو تحصيلات مسجلة باسمه حفاظاً على دقة كشف الحساب'
+        };
+      }
+      setDb((prev) => ({
+        ...prev,
+        customers: prev.customers.filter((c) => c.id !== id),
+        customerLedger: prev.customerLedger.filter((e) => e.customerId !== id)
+      }));
+      showToast('تم حذف العميل بنجاح', 'info');
+      return { ok: true };
+    },
+    [db.invoices, db.payments, showToast]
+  );
+
+  const deleteStockReceipt = useCallback(
+    (receiptId: string): ActionResult => {
+      const receipt = db.stockReceipts.find((r) => r.id === receiptId);
+      if (!receipt) return { ok: false, error: 'السند غير موجود' };
+      const now = new Date().toISOString();
+      const updatedProducts = [...db.products];
+      const newMovements = [...db.inventoryMovements];
+
+      for (const item of receipt.items) {
+        const idx = updatedProducts.findIndex((p) => p.id === item.productId);
+        if (idx === -1) continue;
+        const prod = updatedProducts[idx];
+        const newStock = roundMoney(prod.currentStockBaseUnits - item.baseQuantity, 2);
+        if (!db.settings.allowNegativeStock && newStock < 0) {
+          return {
+            ok: false,
+            error: `لا يمكن إلغاء السند لأن جزءاً من "${prod.name}" تم بيعه بالفعل`
+          };
+        }
+        updatedProducts[idx] = { ...prod, currentStockBaseUnits: newStock, updatedAt: now };
+        newMovements.push({
+          id: generateId(),
+          productId: prod.id,
+          productName: prod.name,
+          type: 'adjustment_out',
+          quantityDeltaBaseUnits: -item.baseQuantity,
+          balanceAfterBaseUnits: newStock,
+          referenceId: receipt.id,
+          referenceNumber: receipt.receiptNumber,
+          reason: `إلغاء وحذف سند الاستلام ${receipt.receiptNumber}`,
+          date: now,
+          createdAt: now
+        });
+      }
+
+      setDb((prev) => ({
+        ...prev,
+        products: updatedProducts,
+        stockReceipts: prev.stockReceipts.filter((r) => r.id !== receiptId),
+        inventoryMovements: newMovements,
+        auditLogs: [
+          {
+            id: generateId(),
+            action: 'حذف سند استلام',
+            details: `تم حذف السند ${receipt.receiptNumber} وعكس الكميات من المخزون`,
+            createdAt: now
+          },
+          ...prev.auditLogs
+        ]
+      }));
+      showToast(`تم حذف سند الاستلام ${receipt.receiptNumber} وعكس المخزون`, 'info');
+      return { ok: true };
+    },
+    [db, showToast]
+  );
+
+  const deletePayment = useCallback(
+    (paymentId: string): ActionResult => {
+      const pay = db.payments.find((p) => p.id === paymentId);
+      if (!pay) return { ok: false, error: 'سند القبض غير موجود' };
+      const now = new Date().toISOString();
+      const currentBal = getCustomerBalance(pay.customerId);
+      const balAfter = roundMoney(currentBal + pay.amount, db.settings.currency.decimals);
+
+      const updatedInvoices = db.invoices.map((inv) => {
+        if (pay.invoiceId && inv.id === pay.invoiceId && inv.status === 'issued') {
+          const newPaid = Math.max(0, roundMoney(inv.paidAmount - pay.amount, db.settings.currency.decimals));
+          const newRem = Math.max(0, roundMoney(inv.total - newPaid, db.settings.currency.decimals));
+          return {
+            ...inv,
+            paidAmount: newPaid,
+            remainingAmount: newRem,
+            paymentStatus: computePaymentStatus(inv.total, newPaid),
+            updatedAt: now
+          };
+        }
+        return inv;
+      });
+
+      setDb((prev) => ({
+        ...prev,
+        invoices: updatedInvoices,
+        payments: prev.payments.filter((p) => p.id !== paymentId),
+        customerLedger: [
+          ...prev.customerLedger,
+          {
+            id: generateId(),
+            customerId: pay.customerId,
+            type: 'adjustment',
+            referenceId: pay.id,
+            referenceNumber: pay.voucherNumber,
+            description: `إلغاء سند قبض ${pay.voucherNumber}`,
+            debit: pay.amount,
+            credit: 0,
+            balanceAfter: balAfter,
+            date: now,
+            createdAt: now
+          }
+        ],
+        cashLedger: [
+          ...prev.cashLedger,
+          {
+            id: generateId(),
+            type: 'refund',
+            referenceId: pay.id,
+            referenceNumber: pay.voucherNumber,
+            description: `عكس تحصيل ملغى ${pay.voucherNumber} - ${pay.customerName}`,
+            amount: -pay.amount,
+            date: now,
+            createdAt: now
+          }
+        ],
+        auditLogs: [
+          {
+            id: generateId(),
+            action: 'إلغاء سند قبض',
+            details: `تم إلغاء السند ${pay.voucherNumber} بمبلغ ${pay.amount} وعكس رصيد العميل والنقدية`,
+            createdAt: now
+          },
+          ...prev.auditLogs
+        ]
+      }));
+      showToast(`تم إلغاء سند القبض ${pay.voucherNumber} وعكس الحسابات`, 'info');
+      return { ok: true };
+    },
+    [db, getCustomerBalance, showToast]
+  );
+
+  const issueDraftInvoice = useCallback(
+    (invoiceId: string): ActionResult<SalesInvoice> => {
+      const inv = db.invoices.find((i) => i.id === invoiceId);
+      if (!inv) return { ok: false, error: 'المسودة غير موجودة' };
+      if (inv.status !== 'draft') return { ok: false, error: 'هذه الفاتورة ليست مسودة' };
+
+      const now = new Date().toISOString();
+      const updatedProducts = [...db.products];
+      const newMovements = [...db.inventoryMovements];
+      const newNotifications = [...db.notifications];
+
+      for (const item of inv.items) {
+        const prod = updatedProducts.find((p) => p.id === item.productId);
+        if (!prod) return { ok: false, error: `الصنف "${item.productName}" غير موجود` };
+        if (!db.settings.allowNegativeStock && prod.currentStockBaseUnits < item.baseQuantity) {
+          return {
+            ok: false,
+            error: `المخزون غير كافٍ للصنف "${prod.name}". المتاح: ${prod.currentStockBaseUnits} ${prod.baseUnitName}`
+          };
+        }
+      }
+
+      for (const item of inv.items) {
+        const idx = updatedProducts.findIndex((p) => p.id === item.productId);
+        const prod = updatedProducts[idx];
+        const newStock = roundMoney(prod.currentStockBaseUnits - item.baseQuantity, 2);
+        updatedProducts[idx] = { ...prod, currentStockBaseUnits: newStock, updatedAt: now };
+
+        newMovements.push({
+          id: generateId(),
+          productId: prod.id,
+          productName: prod.name,
+          type: 'sale',
+          quantityDeltaBaseUnits: -item.baseQuantity,
+          balanceAfterBaseUnits: newStock,
+          referenceId: inv.id,
+          referenceNumber: inv.invoiceNumber,
+          reason: `اعتماد فاتورة للعميل ${inv.customerName}`,
+          date: now,
+          createdAt: now
+        });
+
+        if (newStock <= prod.lowStockThreshold) {
+          newNotifications.unshift({
+            id: generateId(),
+            title: newStock <= 0 ? 'نفاد مخزون صنف' : 'انخفاض مخزون صنف',
+            message: `الصنف "${prod.name}" وصل إلى ${newStock} ${prod.baseUnitName}`,
+            type: newStock <= 0 ? 'danger' : 'warning',
+            read: false,
+            createdAt: now
+          });
+        }
+      }
+
+      const newCustomerLedger = [...db.customerLedger];
+      const newCashLedger = [...db.cashLedger];
+      const currentBal = getCustomerBalance(inv.customerId);
+      const balAfterInvoice = roundMoney(currentBal + inv.total, db.settings.currency.decimals);
+
+      newCustomerLedger.push({
+        id: generateId(),
+        customerId: inv.customerId,
+        type: 'invoice',
+        referenceId: inv.id,
+        referenceNumber: inv.invoiceNumber,
+        description: `فاتورة مبيعات ${inv.invoiceNumber}`,
+        debit: inv.total,
+        credit: 0,
+        balanceAfter: balAfterInvoice,
+        date: now,
+        createdAt: now
+      });
+
+      if (inv.paidAmount > 0) {
+        const balAfterPay = roundMoney(balAfterInvoice - inv.paidAmount, db.settings.currency.decimals);
+        newCustomerLedger.push({
+          id: generateId(),
+          customerId: inv.customerId,
+          type: 'payment',
+          referenceId: inv.id,
+          referenceNumber: inv.invoiceNumber,
+          description: `دفعة نقدية مع الفاتورة ${inv.invoiceNumber}`,
+          debit: 0,
+          credit: inv.paidAmount,
+          balanceAfter: balAfterPay,
+          date: now,
+          createdAt: now
+        });
+
+        newCashLedger.push({
+          id: generateId(),
+          type: 'invoice_cash',
+          referenceId: inv.id,
+          referenceNumber: inv.invoiceNumber,
+          description: `مقبوضات فاتورة ${inv.invoiceNumber} - ${inv.customerName}`,
+          amount: inv.paidAmount,
+          date: now,
+          createdAt: now
+        });
+      }
+
+      const issuedInv: SalesInvoice = { ...inv, status: 'issued', date: now, updatedAt: now };
+
+      setDb((prev) => ({
+        ...prev,
+        products: updatedProducts,
+        invoices: prev.invoices.map((i) => (i.id === invoiceId ? issuedInv : i)),
+        inventoryMovements: newMovements,
+        customerLedger: newCustomerLedger,
+        cashLedger: newCashLedger,
+        notifications: newNotifications,
+        auditLogs: [
+          {
+            id: generateId(),
+            action: 'اعتماد مسودة فاتورة',
+            details: `تم اعتماد الفاتورة ${inv.invoiceNumber} للعميل ${inv.customerName}`,
+            createdAt: now
+          },
+          ...prev.auditLogs
+        ]
+      }));
+
+      showToast(`تم اعتماد وإصدار الفاتورة ${inv.invoiceNumber} بنجاح`);
+      return { ok: true, data: issuedInv };
+    },
+    [db, getCustomerBalance, showToast]
+  );
+
+  const deleteDraftInvoice = useCallback(
+    (invoiceId: string): ActionResult => {
+      const inv = db.invoices.find((i) => i.id === invoiceId);
+      if (!inv) return { ok: false, error: 'الفاتورة غير موجودة' };
+      if (inv.status === 'issued') {
+        return { ok: false, error: 'لا يمكن حذف فاتورة صادرة؛ استخدم خيار الإلغاء لعكس الحسابات' };
+      }
+      setDb((prev) => ({
+        ...prev,
+        invoices: prev.invoices.filter((i) => i.id !== invoiceId)
+      }));
+      showToast(`تم حذف الفاتورة ${inv.invoiceNumber}`, 'info');
+      return { ok: true };
+    },
+    [db.invoices, showToast]
   );
 
   const createStockReceipt: AppContextValue['createStockReceipt'] = useCallback(
@@ -1389,11 +1710,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveFactory,
         deleteFactory,
         saveProduct,
+        deleteProduct,
         saveCustomer,
+        deleteCustomer,
         createStockReceipt,
+        deleteStockReceipt,
         createInvoice,
         cancelInvoice,
+        issueDraftInvoice,
+        deleteDraftInvoice,
         recordPayment,
+        deletePayment,
         recordSalesReturn,
         recordFactoryReturn,
         recordDamage,

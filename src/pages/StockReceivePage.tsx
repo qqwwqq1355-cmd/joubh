@@ -6,7 +6,7 @@ import { formatArabicDate, formatMoney } from '../logic/finance';
 import { ar } from '../i18n/ar';
 
 export const StockReceivePage: React.FC = () => {
-  const { db, createStockReceipt, showToast } = useAppStore();
+  const { db, createStockReceipt, deleteStockReceipt, showToast } = useAppStore();
   const [showForm, setShowForm] = useState(false);
 
   const [factoryId, setFactoryId] = useState(db.factories[0]?.id || '');
@@ -18,9 +18,10 @@ export const StockReceivePage: React.FC = () => {
   >([]);
 
   const [selProductId, setSelProductId] = useState(db.products[0]?.id || '');
-  const [selUnit, setSelUnit] = useState<'base' | 'secondary'>('secondary');
-  const [selQty, setSelQty] = useState('1');
+  const [selQty, setSelQty] = useState('');
   const [selCost, setSelCost] = useState('');
+
+  const selectedProduct = db.products.find((p) => p.id === selProductId);
 
   const addItem = () => {
     if (!selProductId || Number(selQty) <= 0) return;
@@ -28,12 +29,12 @@ export const StockReceivePage: React.FC = () => {
       ...prev,
       {
         productId: selProductId,
-        unitType: selUnit,
+        unitType: 'base',
         quantity: Number(selQty),
         unitCost: selCost ? Number(selCost) : undefined
       }
     ]);
-    setSelQty('1');
+    setSelQty('');
     setSelCost('');
   };
 
@@ -134,14 +135,18 @@ export const StockReceivePage: React.FC = () => {
                   </select>
                 </div>
                 <div className="grid-3">
-                  <select
-                    className="form-select"
-                    value={selUnit}
-                    onChange={(e) => setSelUnit(e.target.value as 'base' | 'secondary')}
+                  <div
+                    className="form-input"
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontWeight: 700,
+                      background: 'var(--bg-surface)'
+                    }}
                   >
-                    <option value="secondary">كرتون</option>
-                    <option value="base">كيس</option>
-                  </select>
+                    {selectedProduct?.baseUnitName || 'كيس'}
+                  </div>
                   <input
                     type="number"
                     min="1"
@@ -218,7 +223,21 @@ export const StockReceivePage: React.FC = () => {
                     {ar.receiptType[r.receiptType]} • {formatArabicDate(r.date)}
                   </div>
                 </div>
-                <span className="badge badge-success">+{r.totalBaseUnits} وحدة</span>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="badge badge-success">+{r.totalBaseUnits} وحدة</span>
+                  <button
+                    className="btn btn-sm btn-soft-danger"
+                    title="حذف السند وعكس المخزون"
+                    onClick={() => {
+                      if (window.confirm(`هل تريد حذف سند الاستلام ${r.receiptNumber} وخصم كمياته من المخزون؟`)) {
+                        const res = deleteStockReceipt(r.id);
+                        if (!res.ok) showToast(res.error || 'تعذر الحذف', 'danger');
+                      }
+                    }}
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                </div>
               </div>
               {r.totalCost > 0 && (
                 <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-secondary)' }}>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { PackageCheck, Receipt, Users, Printer, Sparkles } from 'lucide-react';
+import appLogo from '../../1 (2).jpg';
 import { useAppStore } from '../store/AppStore';
 
 export const OnboardingPage: React.FC = () => {
@@ -36,23 +37,19 @@ export const OnboardingPage: React.FC = () => {
     <div className="app-shell" style={{ justifyContent: 'center', padding: 20 }}>
       {step === 'welcome' ? (
         <div className="card" style={{ padding: 24, textAlign: 'center' }}>
-          <div
+          <img
+            src={appLogo}
+            alt="شعار جوبح"
             style={{
-              width: 68,
-              height: 68,
-              borderRadius: 20,
-              background: 'linear-gradient(135deg, #1d4ed8, #2563eb)',
-              color: '#fff',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              width: 84,
+              height: 84,
+              borderRadius: 22,
+              objectFit: 'cover',
               margin: '0 auto 16px',
-              fontSize: 28,
-              fontWeight: 700
+              display: 'block',
+              boxShadow: 'var(--shadow-md)'
             }}
-          >
-            ج
-          </div>
+          />
           <h1 style={{ fontSize: 22, fontWeight: 700, marginBottom: 6 }}>مرحباً بك في جوبح</h1>
           <p style={{ fontSize: 13, color: 'var(--text-secondary)', marginBottom: 20 }}>
             نظام متكامل لإدارة الموزعين والمبيعات والمخزون والديون والطباعة الحرارية — يعمل دون إنترنت.
